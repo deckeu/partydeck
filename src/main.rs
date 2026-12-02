@@ -1,6 +1,7 @@
 mod app;
 mod audio;
 mod autoconfig;
+mod gpu;
 mod handler;
 mod input;
 mod instance;

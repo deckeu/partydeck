@@ -142,7 +142,7 @@ pub fn get_installed_steamapps() -> Vec<Option<steamlocate::App>> {
     return games;
 }
 
-fn is_mount_point(dir: &PathBuf) -> Result<bool, Box<dyn std::error::Error>> {
+pub fn is_mount_point(dir: &PathBuf) -> Result<bool, Box<dyn std::error::Error>> {
     if let Ok(status) = Command::new("mountpoint").arg(dir).status()
         && status.success()
     {

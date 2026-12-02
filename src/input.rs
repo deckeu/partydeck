@@ -10,6 +10,7 @@ pub enum DeviceType {
     Other,
 }
 
+#[derive(Clone, Copy, PartialEq)]
 pub enum PadButton {
     Left,
     Right,
@@ -21,6 +22,8 @@ pub enum PadButton {
     YBtn,
     StartBtn,
     SelectBtn,
+    LBBtn,
+    RBBtn,
 
     AKey,
     RKey,
@@ -112,6 +115,8 @@ impl InputDevice {
                     EventSummary::Key(_, KeyCode::BTN_WEST, 1) => Some(PadButton::XBtn),
                     EventSummary::Key(_, KeyCode::BTN_START, 1) => Some(PadButton::StartBtn),
                     EventSummary::Key(_, KeyCode::BTN_SELECT, 1) => Some(PadButton::SelectBtn),
+                    EventSummary::Key(_, KeyCode::BTN_TL, 1) => Some(PadButton::LBBtn),
+                    EventSummary::Key(_, KeyCode::BTN_TR, 1) => Some(PadButton::RBBtn),
                     EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_HAT0X, -1) => {
                         Some(PadButton::Left)
                     }

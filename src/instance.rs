@@ -1,10 +1,26 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+use crate::gpu::Gpu;
 use crate::handler::Handler;
 use crate::monitor::Monitor;
 use crate::app::PartyConfig;
 use crate::profiles::GUEST_NAMES;
 
+/// Shared between the UI and the thread that runs an instance's game.
+#[derive(Default)]
+pub struct RunState {
+    /// True while the game is starting or running
+    pub alive: AtomicBool,
+    /// PID of the instance's gamescope process once spawned (0 before)
+    pub pid: AtomicU32,
+}
+
 #[derive(Clone)]
 pub struct Instance {
+    /// Stable player number (1-based), used for the Proton prefix and mount
+    /// folders so players can join and leave without colliding
+    pub slot: usize,
     pub devices: Vec<usize>,
     pub profname: String,
     /// Selected saved profile, or None for a guest
@@ -17,6 +33,12 @@ pub struct Instance {
     pub game_idx: Option<usize>,
     /// That game's handler, resolved when launching
     pub game: Option<Handler>,
+    /// Index into the app's GPU list; None = automatic
+    pub gpu_idx: Option<usize>,
+    /// That GPU, resolved when launching
+    pub gpu: Option<Gpu>,
+    /// Set while this instance's game runs
+    pub run: Option<Arc<RunState>>,
     pub width: u32,
     pub height: u32,
 }
@@ -90,10 +112,62 @@ pub fn set_instance_resolutions_multimonitor(
     }
 }
 
-pub fn set_instance_names(instances: &mut Vec<Instance>) {
-    let mut guests = GUEST_NAMES.to_vec();
+impl Instance {
+    pub fn new(slot: usize, device: usize) -> Self {
+        Instance {
+            slot,
+            devices: vec![device],
+            profname: String::new(),
+            profile: None,
+            monitor: 0,
+            audio_sink: None,
+            game_idx: None,
+            game: None,
+            gpu_idx: None,
+            gpu: None,
+            run: None,
+            width: 0,
+            height: 0,
+        }
+    }
 
-    for instance in instances {
+    /// True while this instance's game is starting or running
+    pub fn is_running(&self) -> bool {
+        self.run
+            .as_ref()
+            .map(|r| r.alive.load(Ordering::Relaxed))
+            .unwrap_or(false)
+    }
+
+    /// True once this instance was launched and its game has exited
+    pub fn has_exited(&self) -> bool {
+        self.run
+            .as_ref()
+            .map(|r| !r.alive.load(Ordering::Relaxed))
+            .unwrap_or(false)
+    }
+}
+
+/// Lowest player number not used by any current instance.
+pub fn next_free_slot(instances: &[Instance]) -> usize {
+    (1..).find(|s| !instances.iter().any(|i| i.slot == *s)).unwrap()
+}
+
+/// Gives instances that haven't been launched yet a profile name. Running
+/// instances keep theirs, and guest names already in use aren't reused.
+pub fn set_instance_names(instances: &mut Vec<Instance>) {
+    let in_use: Vec<String> = instances
+        .iter()
+        .filter(|i| i.run.is_some())
+        .map(|i| i.profname.clone())
+        .collect();
+    let mut guests: Vec<&str> = GUEST_NAMES
+        .iter()
+        .copied()
+        .filter(|g| !in_use.contains(&format!(".{g}")))
+        .collect();
+
+    for instance in instances.iter_mut().filter(|i| i.run.is_none()) {
         instance.profname = match &instance.profile {
             Some(name) => name.clone(),
             None => {

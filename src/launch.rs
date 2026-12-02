@@ -152,7 +152,7 @@ pub fn launch_cmds(
     }
 
         let gamedir = if h.is_saved_handler() && !cfg.disable_mount_gamedirs && cfg.profile_unique_dirs {
-            PATH_PARTY.join("tmp").join(format!("game-{}", i))
+            PATH_PARTY.join("tmp").join(format!("game-{}", instance.slot))
         } else {
             PathBuf::from(h.get_game_rootpath()?)
         };
@@ -168,7 +168,7 @@ pub fn launch_cmds(
         let path_pfx = PATH_PARTY
             .join("prefixes")
             .join(match cfg.proton_separate_pfxs {
-                true => (i + 1).to_string(),
+                true => instance.slot.to_string(),
                 false => "1".to_string(),
             });
 
@@ -216,6 +216,11 @@ pub fn launch_cmds(
         if cfg.pad_filter_type == PadFilterType::OnlySteamInput {
             cmd.env("SDL_GAMECONTROLLER_IGNORE_DEVICES", SDL_GAMECONTROLLER_IGNORE_DEVICES);
         }
+        if let Some(gpu) = &instance.gpu {
+            for (k, v) in gpu.env() {
+                cmd.env(k, v);
+            }
+        }
         if !h.env.is_empty() {
             for env_var in h.env.split_whitespace() {
                 if let Some((key, value)) = env_var.split_once('=') {
@@ -236,6 +241,9 @@ pub fn launch_cmds(
         ]);
         if cfg.gamescope_force_grab_cursor {
             cmd.arg("--force-grab-cursor");
+        }
+        if let Some(gpu) = &instance.gpu {
+            cmd.args(["--prefer-vk-device", &gpu.vk_id()]);
         }
         if cfg.gamescope_sdl_backend {
             cmd.arg("--backend=sdl");
@@ -440,7 +448,7 @@ pub fn launch_cmds(
             ("$HEIGHT", instance.height.to_string()),
             ("$RESOLUTION", format!("{}x{}", instance.width, instance.height)),
             ("$INSTANCECOUNT", instances.len().to_string()),
-            ("$INSTANCENUM", i.to_string()),
+            ("$INSTANCENUM", (instance.slot - 1).to_string()),
             ("$GAMEDIR", gamedir.os_fmt(win)),
             ("$HANDLERDIR", h.path_handler.os_fmt(win)),
         ];
@@ -468,6 +476,61 @@ pub fn launch_cmds(
     }
 
     Ok(cmds)
+}
+
+/// Sets up, runs and cleans up a single instance; blocks until its game exits.
+/// Other instances may be running or set up independently meanwhile.
+pub fn run_instance(
+    session_h: &Handler,
+    input_devices: &[DeviceInfo],
+    instance: &Instance,
+    cfg: &PartyConfig,
+    run: &RunState,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let instances = vec![instance.clone()];
+    let h = instance.game.as_ref().unwrap_or(session_h);
+
+    setup_profiles(session_h, &instances)?;
+
+    let mounted =
+        h.is_saved_handler() && !cfg.disable_mount_gamedirs && cfg.profile_unique_dirs;
+    if mounted {
+        fuse_overlayfs_mount_gamedirs(session_h, &instances)?;
+    }
+
+    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+        let mut cmds = launch_cmds(session_h, input_devices, &instances, cfg)?;
+        print_launch_cmds(&cmds);
+        let mut cmd = cmds.remove(0);
+        let mut child = cmd.spawn().map_err(|e| {
+            format!("Failed to start '{}': {}", cmd.get_program().to_string_lossy(), e)
+        })?;
+        run.pid.store(child.id(), std::sync::atomic::Ordering::Relaxed);
+        child.wait()?;
+        Ok(())
+    })();
+
+    if mounted {
+        unmount_slot(instance.slot);
+    }
+    result
+}
+
+/// Unmounts one instance's game folder (tmp/game-<slot>), if mounted.
+pub fn unmount_slot(slot: usize) {
+    let path = PATH_PARTY.join("tmp").join(format!("game-{slot}"));
+    if is_mount_point(&path).unwrap_or(false) {
+        let _ = Command::new("umount").arg("-l").arg(&path).status();
+    }
+}
+
+/// Asks a running instance to quit by terminating its gamescope process,
+/// which takes the game down with it.
+pub fn stop_instance(run: &RunState) {
+    let pid = run.pid.load(std::sync::atomic::Ordering::Relaxed);
+    if pid != 0 {
+        let _ = Command::new("kill").arg("-TERM").arg(pid.to_string()).status();
+    }
 }
 
 fn print_launch_cmds(cmds: &Vec<Command>) {
@@ -516,7 +579,7 @@ pub fn fuse_overlayfs_mount_gamedirs(
 
     let mut cmds: Vec<Command> = Vec::new();
 
-    for (i, instance) in instances.iter().enumerate() {
+    for instance in instances.iter() {
         let h = instance.game.as_ref().unwrap_or(session_h);
         if !h.is_saved_handler() {
             continue;
@@ -531,8 +594,8 @@ pub fn fuse_overlayfs_mount_gamedirs(
         cmds.push(Command::new("fuse-overlayfs"));
         let cmd = cmds.last_mut().unwrap();
 
-        let path_game_mnt = tmp_dir.join(format!("game-{}", i));
-        let path_workdir = tmp_dir.join(format!("work-{}", i));
+        let path_game_mnt = tmp_dir.join(format!("game-{}", instance.slot));
+        let path_workdir = tmp_dir.join(format!("work-{}", instance.slot));
         let path_prof = PATH_PARTY.join("profiles").join(&instance.profname);
         let path_upperdir = path_prof.join("gamesaves").join(&gamename);
 

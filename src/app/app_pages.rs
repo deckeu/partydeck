@@ -5,7 +5,6 @@ use crate::input::*;
 use crate::paths::*;
 use crate::profiles::*;
 use crate::util::*;
-use crate::monitor::get_monitors_errorless;
 
 use dialog::DialogBox;
 use eframe::egui::RichText;
@@ -387,6 +386,7 @@ impl PartyApp {
 
         ui.separator();
 
+        let mut open_instances = false;
         let h = cur_handler!(self);
 
         ui.horizontal(|ui| {
@@ -427,12 +427,7 @@ impl PartyApp {
                     self.handler_edit = Some(h.clone());
                     self.cur_page = MenuPage::EditHandler;
                 } else {
-                    self.instances.clear();
-                    self.input_devices = scan_input_devices(&self.options.pad_filter_type);
-                    self.monitors = get_monitors_errorless();
-                    self.profiles = scan_profiles();
-                    self.instance_add_dev = None;
-                    self.cur_page = MenuPage::Instances;
+                    open_instances = true;
                 }
             }
 
@@ -486,6 +481,10 @@ impl PartyApp {
                     }
                 });
             });
+
+        if open_instances {
+            self.enter_instances_page();
+        }
     }
 
     pub fn display_page_instances(&mut self, ui: &mut Ui) {
@@ -528,13 +527,34 @@ impl PartyApp {
             }
         });
 
+        ui.label(
+            egui::RichText::new(
+                "Controller: LB/RB game · X GPU · Back audio · Start launches your own game (others keep playing)",
+            )
+            .small()
+            .weak(),
+        );
+
         ui.separator();
 
         let mut devices_to_remove: Vec<(usize, usize)> = Vec::new();
         let mut games_to_configure: Vec<usize> = Vec::new();
+        let mut to_launch: Vec<usize> = Vec::new();
+        let mut to_stop: Vec<usize> = Vec::new();
         for (i, instance) in &mut self.instances.iter_mut().enumerate() {
+            let running = instance.is_running();
             ui.horizontal(|ui| {
-                ui.label(format!("{}", i + 1));
+                ui.label(RichText::new(format!("P{}", instance.slot)).strong());
+                if running {
+                    ui.label(RichText::new("▶ Playing").color(ui.visuals().selection.bg_fill));
+                    if ui.button("⏹ Stop").clicked() {
+                        to_stop.push(i);
+                    }
+                    // Settings of a running game can't change
+                    ui.disable();
+                } else if instance.run.is_none() && ui.button("▶ Start").clicked() {
+                    to_launch.push(i);
+                }
 
                 ui.label("👤");
 
@@ -611,7 +631,25 @@ impl PartyApp {
                         });
                 }
 
-                if self.instance_add_dev == None {
+                if self.gpus.len() > 1 {
+                    ui.label("🖥");
+                    let selected_text = match instance.gpu_idx {
+                        Some(g) if g < self.gpus.len() => self.gpus[g].label(),
+                        _ => "Auto".to_string(),
+                    };
+                    egui::ComboBox::from_id_salt(format!("gpu{i}"))
+                        .selected_text(selected_text)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut instance.gpu_idx, None, "Auto");
+                            for (g, gpu) in self.gpus.iter().enumerate() {
+                                ui.selectable_value(&mut instance.gpu_idx, Some(g), gpu.label());
+                            }
+                        });
+                }
+
+                if running {
+                    // no device invites for a game that's already running
+                } else if self.instance_add_dev == None {
                     let invitebtn = ui.add(
                         egui::Button::image_and_text(egui::include_image!("../../res/BTN_INVITE.png"), "Invite New Device")
                     );
@@ -639,14 +677,22 @@ impl PartyApp {
                 ui.horizontal(|ui| {
                     ui.label("    ");
                     ui.label(dev_text);
-                    if ui.button("🗑").clicked() {
+                    if !running && ui.button("🗑").clicked() {
                         devices_to_remove.push((i, dev));
                     }
                 });
             }
         }
 
-        for (i, d) in devices_to_remove {
+        for i in to_stop {
+            self.stop_instance(i);
+        }
+        for i in to_launch {
+            self.launch_instance(i);
+        }
+
+        // Removing devices last: it may remove instances and shift indices
+        for (i, d) in devices_to_remove.into_iter().rev() {
             self.remove_device_instance(i, d);
         }
 
@@ -665,15 +711,21 @@ impl PartyApp {
             }
         }
 
-        if self.instances.len() > 0 {
+        let pending = self.instances.iter().filter(|i| i.run.is_none()).count();
+        if pending > 0 {
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::Image::new(egui::include_image!("../../res/BTN_START.png"))
                             .max_height(16.0),
                     );
-                    if ui.button("Start").clicked() {
-                        self.prepare_game_launch();
+                    let label = if pending < self.instances.len() || pending > 1 {
+                        format!("Start {pending} waiting player{}", if pending == 1 { "" } else { "s" })
+                    } else {
+                        "Start".to_string()
+                    };
+                    if ui.button(label).clicked() {
+                        self.launch_pending();
                     }
                 });
                 ui.separator();
