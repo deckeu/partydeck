@@ -192,8 +192,20 @@ impl PartyApp {
             moved = true;
         }
 
+        // Desktop keyboard/mouse input reaches whichever window has focus. When
+        // another player owns a keyboard/mouse, only its owner may use it here.
+        let owns = |t: DeviceType, inst: usize| {
+            self.instances[inst]
+                .devices
+                .iter()
+                .any(|d| self.input_devices.get(*d).map(|x| x.device_type() == t).unwrap_or(false))
+        };
+        let someone_owns = |t: DeviceType| (0..self.instances.len()).any(|k| owns(t, k));
+        let allow_keyboard = owns(DeviceType::Keyboard, inst) || !someone_owns(DeviceType::Keyboard);
+        let allow_mouse = owns(DeviceType::Mouse, inst) || !someone_owns(DeviceType::Mouse);
+
         // Keyboard input of this window
-        ui.ctx().input_mut(|i| {
+        if allow_keyboard { ui.ctx().input_mut(|i| {
             let before = sel;
             if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
                 sel = sel.saturating_sub(1);
@@ -220,7 +232,7 @@ impl PartyApp {
                 back = true;
             }
             moved |= sel != before;
-        });
+        }); }
 
         // Who and how (set up on the host)
         let instance = &self.instances[inst];
@@ -284,10 +296,10 @@ impl PartyApp {
                             [ui.available_width(), 44.0],
                             egui::Button::selectable(idx == sel, text),
                         );
-                        if resp.clicked() {
+                        if resp.clicked() && allow_mouse {
                             sel = idx;
                         }
-                        if resp.double_clicked() {
+                        if resp.double_clicked() && allow_mouse {
                             sel = idx;
                             play = true;
                         }
@@ -306,12 +318,13 @@ impl PartyApp {
                 egui::Button::new(RichText::new(format!("▶  Play {name}")).size(22.0).strong())
                     .min_size(egui::vec2(260.0, 44.0)),
             );
-            if play_btn.clicked() {
+            if play_btn.clicked() && allow_mouse {
                 play = true;
             }
             if ui
                 .add(egui::Button::new(RichText::new("↩  Back to setup").size(18.0)).min_size(egui::vec2(0.0, 44.0)))
                 .clicked()
+                && allow_mouse
             {
                 back = true;
             }

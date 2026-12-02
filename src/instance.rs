@@ -43,6 +43,10 @@ pub struct Instance {
     pub screen: bool,
     /// Message shown on the player's screen (warnings, launch problems)
     pub notice: Option<String>,
+    /// Devices of the other players, set at launch: they're hidden from this
+    /// player's game, and if they include a keyboard/mouse this game ignores
+    /// the desktop's keyboard/mouse
+    pub others_devices: Vec<usize>,
     pub width: u32,
     pub height: u32,
 }
@@ -127,6 +131,7 @@ impl Instance {
             run: None,
             screen: false,
             notice: None,
+            others_devices: Vec::new(),
             width: 0,
             height: 0,
         }

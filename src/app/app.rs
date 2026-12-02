@@ -675,8 +675,16 @@ impl PartyApp {
 
         // This player's game and GPU, fixed for this run
         let gpu = self.instances[inst].gpu_idx.and_then(|g| self.gpus.get(g).cloned());
+        let others_devices: Vec<usize> = self
+            .instances
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| *k != inst)
+            .flat_map(|(_, i)| i.devices.iter().copied())
+            .collect();
         {
             let instance = &mut self.instances[inst];
+            instance.others_devices = others_devices;
             instance.game = Some(handler.clone());
             instance.gpu = gpu;
         }

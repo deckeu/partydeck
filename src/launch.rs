@@ -267,10 +267,19 @@ pub fn launch_cmds(
                 }
             }
 
-            if instance_has_keyboard {
+            // Desktop keyboard/mouse input reaches whichever game window has
+            // focus. If another player owns a keyboard/mouse, this game must not
+            // take it from the desktop either.
+            let others_have = |t: DeviceType| {
+                instance
+                    .others_devices
+                    .iter()
+                    .any(|&d| input_devices.get(d).map(|x| x.device_type == t).unwrap_or(false))
+            };
+            if instance_has_keyboard || others_have(DeviceType::Keyboard) {
                 cmd.arg("--backend-disable-keyboard");
             }
-            if instance_has_mouse {
+            if instance_has_mouse || others_have(DeviceType::Mouse) {
                 cmd.arg("--backend-disable-mouse");
             }
             if !kbms.is_empty() {
@@ -306,8 +315,10 @@ pub fn launch_cmds(
         // Only expose this instance to the input devices specifically associated with it
         cmd.args(["--tmpfs", "/dev/input"]);
         for (d, dev) in input_devices.iter().enumerate() {
+            let mine = instance.devices.contains(&d);
             if !dev.enabled
-                || (!instance.devices.contains(&d) && dev.device_type == DeviceType::Gamepad)
+                || (!mine && dev.device_type == DeviceType::Gamepad)
+                || (!mine && instance.others_devices.contains(&d))
             {
                 // hidraw is not under /dev/input, so it still has to be masked rather than omitted.
                 for hp in &dev.hidraw_paths {
