@@ -1,7 +1,6 @@
 use super::app::{MenuPage, PartyApp};
 use crate::Handler;
 use crate::handler::import_pd2;
-use crate::handler::scan_handlers;
 use crate::input::*;
 use crate::monitor::get_monitors_errorless;
 use crate::profiles::scan_profiles;
@@ -111,7 +110,8 @@ impl PartyApp {
                     if let Err(e) = import_pd2() {
                         msg("Error", &format!("Error importing PD2: {}", e));
                     } else {
-                        self.handlers = scan_handlers();
+                        self.handlers = crate::autoconfig::scan_all_games();
+                    self.autoconfig_for = None;
                     }
                 }
             });
@@ -204,11 +204,14 @@ impl PartyApp {
                         .corner_radius(2),
                 );
 
-                let btn = ui.selectable_value(
-                    &mut self.selected_handler,
-                    i,
-                    self.handlers[i].display_clamp(),
-                );
+                let mut label = egui::RichText::new(self.handlers[i].display_clamp());
+                if !self.handlers[i].is_saved_handler() {
+                    label = label.italics();
+                }
+                let btn = ui.selectable_value(&mut self.selected_handler, i, label);
+                if !self.handlers[i].is_saved_handler() {
+                    btn.clone().on_hover_text("Auto-detected from your Steam library. Right-click → Edit to save it.");
+                }
                 if btn.has_focus() {
                     btn.scroll_to_me(None);
                 }
@@ -226,6 +229,10 @@ impl PartyApp {
             self.handler_edit = Some(self.handlers[i].clone());
             self.autoconfig_notes.clear();
             self.cur_page = MenuPage::EditHandler;
+        }
+
+        if !self.handlers[i].is_saved_handler() {
+            return;
         }
 
         if ui.button("Open Folder").clicked() {
@@ -250,7 +257,8 @@ impl PartyApp {
                     msg("Error", &format!("Failed to remove handler: {}", err));
                 }
 
-                self.handlers = scan_handlers();
+                self.handlers = crate::autoconfig::scan_all_games();
+                    self.autoconfig_for = None;
                 if self.handlers.is_empty() {
                     self.cur_page = MenuPage::Home;
                 }

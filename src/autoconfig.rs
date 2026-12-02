@@ -6,7 +6,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use crate::handler::Handler;
+use crate::handler::{scan_handlers, Handler};
 use crate::paths::PATH_STEAM;
 
 /// Directories that never contain the game's main executable.
@@ -155,7 +155,7 @@ pub fn auto_configure(h: &mut Handler) -> Result<AutoConfigReport, String> {
     }
 
     // Executable
-    let candidates = scan_executables(&root);
+    let candidates = scan_executables(&root, &h.name);
     let chosen = if h.exec.is_empty() || !root.join(&h.exec).exists() {
         let best = pick_best(&candidates).ok_or_else(|| {
             "No game executable found in the game folder. Pick it manually.".to_string()
@@ -278,7 +278,12 @@ fn is_executable(meta: &fs::Metadata) -> bool {
     meta.permissions().mode() & 0o111 != 0
 }
 
-fn scan_executables(root: &Path) -> Vec<Candidate> {
+/// `app_name` (e.g. the Steam name) steers the choice between executables of
+/// Steam apps that share a folder, like "<Game> - Multiplayer" / "- Zombies".
+fn scan_executables(root: &Path, app_name: &str) -> Vec<Candidate> {
+    let app_lower = app_name.to_ascii_lowercase();
+    let wants_mp = app_lower.contains("multiplayer");
+    let wants_zm = app_lower.contains("zombie");
     let root_norm = root
         .file_name()
         .map(|n| normalize(&n.to_string_lossy()))
@@ -376,6 +381,20 @@ fn scan_executables(root: &Path) -> Vec<Candidate> {
                 } else if root_norm.contains(&stem_norm) || stem_norm.contains(&root_norm) {
                     score += 35;
                 }
+            }
+
+            let is_mp = lower_stem.ends_with("mp") || lower_stem.contains("multiplayer");
+            let is_zm = lower_stem.ends_with("zm") || lower_stem.contains("zombie");
+            if wants_mp {
+                if is_mp {
+                    score += 60;
+                }
+            } else if wants_zm {
+                if is_zm {
+                    score += 60;
+                }
+            } else if is_mp || is_zm {
+                score -= 25;
             }
 
             if lower.contains("launcher") {
@@ -556,3 +575,65 @@ fn has_cap_bit(bitmap: &str, bit: usize) -> bool {
         .map(|w| w & (1u64 << (bit % bits_per_word)) != 0)
         .unwrap_or(false)
 }
+
+/// Steam library entries that are tools, not games.
+fn is_steam_tool(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("proton")
+        || lower.contains("steam linux runtime")
+        || lower.contains("steamworks")
+        || lower.contains("steam controller configs")
+        || lower.contains("steamvr")
+        || lower.contains("redistributable")
+        || lower.contains("dedicated server")
+}
+
+/// Unsaved handlers for installed Steam games that don't have a handler yet.
+/// They only carry a name and app ID; auto_configure fills in the rest when
+/// the game is selected.
+pub fn installed_steam_games(existing: &[Handler]) -> Vec<Handler> {
+    let mut out = Vec::new();
+    let Ok(steam) = steamlocate::SteamDir::locate() else {
+        return out;
+    };
+    let Ok(libraries) = steam.libraries() else {
+        return out;
+    };
+    let existing_dirs: Vec<PathBuf> = existing
+        .iter()
+        .filter_map(|h| fs::canonicalize(&h.path_gameroot).ok())
+        .collect();
+
+    for library in libraries.flatten() {
+        for app in library.apps().flatten() {
+            let name = app.name.clone().unwrap_or_else(|| app.install_dir.clone());
+            if is_steam_tool(&name) {
+                continue;
+            }
+            let dir = library.resolve_app_dir(&app);
+            let Ok(dir) = fs::canonicalize(&dir) else { continue };
+            if existing.iter().any(|h| h.steam_appid == Some(app.app_id))
+                || existing_dirs.contains(&dir)
+                || out.iter().any(|h: &Handler| h.steam_appid == Some(app.app_id))
+            {
+                continue;
+            }
+            let mut h = Handler::default();
+            h.name = name;
+            h.steam_appid = Some(app.app_id);
+            h.info = "Found in your Steam library and configured automatically from its files. Right-click → Edit to adjust and save it.".to_string();
+            out.push(h);
+        }
+    }
+    out
+}
+
+/// Saved handlers plus auto-detected installed Steam games, sorted by name.
+pub fn scan_all_games() -> Vec<Handler> {
+    let mut games = scan_handlers();
+    let auto = installed_steam_games(&games);
+    games.extend(auto);
+    games.sort_by(|a, b| a.display().to_lowercase().cmp(&b.display().to_lowercase()));
+    games
+}
+

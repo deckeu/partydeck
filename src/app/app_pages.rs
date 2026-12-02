@@ -357,7 +357,8 @@ impl PartyApp {
                 if let Err(e) = h.save_to_json() {
                     msg("Error saving handler", &format!("{}", e));
                 } else {
-                    self.handlers = scan_handlers();
+                    self.handlers = crate::autoconfig::scan_all_games();
+                    self.autoconfig_for = None;
                     self.cur_page = MenuPage::Game;
                 }
             }
@@ -365,6 +366,20 @@ impl PartyApp {
     }
 
     pub fn display_page_game(&mut self, ui: &mut Ui) {
+        // Auto-detected games are configured from their files the first time they're shown
+        let sel = self.selected_handler;
+        if sel < self.handlers.len()
+            && !self.handlers[sel].is_saved_handler()
+            && self.handlers[sel].exec.is_empty()
+            && self.autoconfig_for != Some(sel)
+        {
+            self.autoconfig_for = Some(sel);
+            self.autoconfig_notes = match crate::autoconfig::auto_configure(&mut self.handlers[sel]) {
+                Ok(report) => report.notes,
+                Err(e) => vec![format!("Auto-configure failed: {e}")],
+            };
+        }
+
         ui.horizontal(|ui| {
             ui.image(cur_handler!(self).icon());
             ui.heading(cur_handler!(self).display());
@@ -404,6 +419,13 @@ impl PartyApp {
                     self.handler_edit = Some(h.clone());
                     self.autoconfig_notes.clear();
                     self.cur_page = MenuPage::EditHandler;
+                } else if h.exec.is_empty() {
+                    msg(
+                        "Executable not found",
+                        "PartyDeck couldn't find this game's executable automatically. Please pick it in the editor.",
+                    );
+                    self.handler_edit = Some(h.clone());
+                    self.cur_page = MenuPage::EditHandler;
                 } else {
                     self.instances.clear();
                     self.input_devices = scan_input_devices(&self.options.pad_filter_type);
@@ -428,7 +450,24 @@ impl PartyApp {
                 ui.add(egui::Separator::default().vertical());
                 ui.label(format!("Version: {}", h.version));
             }
+            if !h.is_saved_handler() {
+                ui.add(egui::Separator::default().vertical());
+                ui.label("✨ Auto-configured (not saved)");
+            }
         });
+
+        if !h.is_saved_handler() && self.autoconfig_for == Some(self.selected_handler) {
+            for note in &self.autoconfig_notes {
+                let text = egui::RichText::new(format!("• {note}")).small();
+                let text = if note.starts_with("WARNING") || note.starts_with("Auto-configure failed") {
+                    text.color(ui.visuals().warn_fg_color)
+                } else {
+                    text
+                };
+                ui.label(text);
+            }
+            ui.separator();
+        }
 
         egui::ScrollArea::horizontal()
             .max_width(f32::INFINITY)

@@ -52,6 +52,8 @@ pub struct PartyApp {
     pub handler_edit: Option<Handler>,
     /// Notes from the last auto-configuration run, shown in the handler editor
     pub autoconfig_notes: Vec<String>,
+    /// Game list index the notes belong to (auto-detected games)
+    pub autoconfig_for: Option<usize>,
     /// Single handler which gets exclusive focus, replacing menus
     pub handler_exclusive: Option<Handler>,
 
@@ -74,7 +76,7 @@ impl PartyApp {
         let input_devices = scan_input_devices(&options.pad_filter_type);
         let handlers = match handler_exclusive {
             Some(_) => Vec::new(),
-            None => scan_handlers(),
+            None => crate::autoconfig::scan_all_games(),
         };
         let cur_page = match handler_exclusive {
             Some(_) => MenuPage::Instances,
@@ -100,6 +102,7 @@ impl PartyApp {
             selected_handler: 0,
             handler_edit: None,
             autoconfig_notes: Vec::new(),
+            autoconfig_for: None,
             handler_exclusive,
             profiles: scan_profiles(),
             loading_msg: None,
