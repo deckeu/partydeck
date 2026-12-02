@@ -40,6 +40,7 @@ pub fn setup_profiles(
 ) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n[partydeck] Instances:");
     for instance in instances {
+        let h = instance.game.as_ref().unwrap_or(h);
         if instance.profname.starts_with(".") {
             create_profile(&instance.profname)?;
         }
@@ -47,7 +48,8 @@ pub fn setup_profiles(
             create_profile_gamesave(&instance.profname, h)?;
         }
         println!(
-            "[partydeck] - Profile: {}, Monitor: {}, Resolution: {}x{}, Audio: {}",
+            "[partydeck] - Game: {}, Profile: {}, Monitor: {}, Resolution: {}x{}, Audio: {}",
+            h.display(),
             instance.profname,
             instance.monitor,
             instance.width,
@@ -104,15 +106,14 @@ pub fn launch_game(
     Ok(())
 }
 
+/// `session_h` is the game the session was started from; a player can play a
+/// different game through `Instance::game`.
 pub fn launch_cmds(
-    h: &Handler,
+    session_h: &Handler,
     input_devices: &[DeviceInfo],
     instances: &Vec<Instance>,
     cfg: &PartyConfig,
 ) -> Result<Vec<std::process::Command>, Box<dyn std::error::Error>> {
-    let win = h.win();
-    let exec = Path::new(&h.exec);
-    let runtime = h.runtime.as_str();
     let gamescope = match cfg.kbm_support {
         true => BIN_GSC_KBM.as_path(),
         false => Path::new("gamescope"),
@@ -125,6 +126,16 @@ pub fn launch_cmds(
     if !cfg.kbm_support && pathsearch::find_executable_in_path("gamescope").is_none() {
         return Err("gamescope not found in PATH. Please install gamescope through your distro's package manager.".into());
     }
+
+    let mut cmds: Vec<Command> = (0..instances.len())
+        .map(|_| Command::new(gamescope))
+        .collect();
+
+    for (i, instance) in instances.iter().enumerate() {
+    let h = instance.game.as_ref().unwrap_or(session_h);
+    let win = h.win();
+    let exec = Path::new(&h.exec);
+    let runtime = h.runtime.as_str();
 
     if (runtime == "scout" && !PATH_STEAM.join("steam/steamapps/common/SteamLinuxRuntime").exists())
         || (runtime == "soldier"
@@ -140,19 +151,14 @@ pub fn launch_cmds(
         return Err(format!("Steam Runtime {runtime} not found! Runtime must be installed on the same drive that the Steam client is installed on.").into());
     }
 
-    let mut cmds: Vec<Command> = (0..instances.len())
-        .map(|_| Command::new(gamescope))
-        .collect();
-
-    for (i, instance) in instances.iter().enumerate() {
         let gamedir = if h.is_saved_handler() && !cfg.disable_mount_gamedirs && cfg.profile_unique_dirs {
             PATH_PARTY.join("tmp").join(format!("game-{}", i))
         } else {
             PathBuf::from(h.get_game_rootpath()?)
         };
 
-        if !gamedir.join(exec).exists() {
-            return Err(format!("Executable not found: {}", gamedir.join(exec).display()).into());
+        if h.exec.is_empty() || !gamedir.join(exec).exists() {
+            return Err(format!("{}: executable not found: {}", h.display(), gamedir.join(exec).display()).into());
         }
 
         let path_exec = gamedir.join(exec);
@@ -500,26 +506,30 @@ fn print_launch_cmds(cmds: &Vec<Command>) {
     }
 }
 
+/// Mounts a per-player copy-on-write view of each saved handler's game folder.
+/// Players whose game isn't a saved handler run from the real folder (see launch_cmds).
 pub fn fuse_overlayfs_mount_gamedirs(
-    h: &Handler,
+    session_h: &Handler,
     instances: &Vec<Instance>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let tmp_dir = PATH_PARTY.join("tmp");
-    let mut path_lowerdir = h.get_game_rootpath()?;
 
-    let overlay_path = h.path_handler.join("overlay");
-    if overlay_path.exists() {
-        path_lowerdir = format!("{}:{}", overlay_path.display(), path_lowerdir);
-    }
-
-    let gamename = h.handler_dir_name().to_string();
-
-    let mut cmds: Vec<Command> = (0..instances.len())
-        .map(|_| Command::new("fuse-overlayfs"))
-        .collect();
+    let mut cmds: Vec<Command> = Vec::new();
 
     for (i, instance) in instances.iter().enumerate() {
-        let cmd = &mut cmds[i];
+        let h = instance.game.as_ref().unwrap_or(session_h);
+        if !h.is_saved_handler() {
+            continue;
+        }
+        let mut path_lowerdir = h.get_game_rootpath()?;
+        let overlay_path = h.path_handler.join("overlay");
+        if overlay_path.exists() {
+            path_lowerdir = format!("{}:{}", overlay_path.display(), path_lowerdir);
+        }
+        let gamename = h.handler_dir_name().to_string();
+
+        cmds.push(Command::new("fuse-overlayfs"));
+        let cmd = cmds.last_mut().unwrap();
 
         let path_game_mnt = tmp_dir.join(format!("game-{}", i));
         let path_workdir = tmp_dir.join(format!("work-{}", i));

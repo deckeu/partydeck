@@ -531,6 +531,7 @@ impl PartyApp {
         ui.separator();
 
         let mut devices_to_remove: Vec<(usize, usize)> = Vec::new();
+        let mut games_to_configure: Vec<usize> = Vec::new();
         for (i, instance) in &mut self.instances.iter_mut().enumerate() {
             ui.horizontal(|ui| {
                 ui.label(format!("{}", i + 1));
@@ -554,6 +555,35 @@ impl PartyApp {
                         self.monitors.len(),
                         |i| self.monitors[i].name(),
                     );
+                }
+
+                // Per-player game (full mode only; the single-game mode has no game list)
+                if self.handler_exclusive.is_none() && self.selected_handler < self.handlers.len() {
+                    ui.label("🎮");
+                    let session_game = self.handlers[self.selected_handler].display().to_string();
+                    let selected_text = match instance.game_idx {
+                        Some(idx) if idx < self.handlers.len() && idx != self.selected_handler => {
+                            self.handlers[idx].display_clamp()
+                        }
+                        _ => session_game.clone(),
+                    };
+                    let before = instance.game_idx;
+                    egui::ComboBox::from_id_salt(format!("game{i}"))
+                        .selected_text(selected_text)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut instance.game_idx, None, &session_game);
+                            for (idx, h) in self.handlers.iter().enumerate() {
+                                if idx == self.selected_handler {
+                                    continue;
+                                }
+                                ui.selectable_value(&mut instance.game_idx, Some(idx), h.display());
+                            }
+                        });
+                    if instance.game_idx != before
+                        && let Some(idx) = instance.game_idx
+                    {
+                        games_to_configure.push(idx);
+                    }
                 }
 
                 if !self.audio_sinks.is_empty() {
@@ -618,6 +648,21 @@ impl PartyApp {
 
         for (i, d) in devices_to_remove {
             self.remove_device_instance(i, d);
+        }
+
+        // An auto-detected game picked for a player is configured from its files now
+        for idx in games_to_configure {
+            let h = &mut self.handlers[idx];
+            if !h.is_saved_handler() && h.exec.is_empty() {
+                match crate::autoconfig::auto_configure(h) {
+                    Ok(report) => {
+                        for note in report.notes.iter().filter(|n| n.starts_with("WARNING")) {
+                            msg(h.display(), note);
+                        }
+                    }
+                    Err(e) => msg("Auto-configure failed", &format!("{}: {e}", h.display())),
+                }
+            }
         }
 
         if self.instances.len() > 0 {

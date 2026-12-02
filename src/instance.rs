@@ -1,3 +1,4 @@
+use crate::handler::Handler;
 use crate::monitor::Monitor;
 use crate::app::PartyConfig;
 use crate::profiles::GUEST_NAMES;
@@ -11,6 +12,11 @@ pub struct Instance {
     pub monitor: usize,
     /// Audio output (PulseAudio sink name), or None for the system default
     pub audio_sink: Option<String>,
+    /// Index into the app's game list when this player plays a different game
+    /// than the session's; None = the session game
+    pub game_idx: Option<usize>,
+    /// That game's handler, resolved when launching
+    pub game: Option<Handler>,
     pub width: u32,
     pub height: u32,
 }

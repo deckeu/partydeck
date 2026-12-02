@@ -360,6 +360,8 @@ impl PartyApp {
                                 profile: None,
                                 monitor: 0,
                                 audio_sink: None,
+                                game_idx: None,
+                                game: None,
                                 width: 0,
                                 height: 0,
                             });
@@ -507,6 +509,15 @@ impl PartyApp {
             cur_handler!(self).to_owned()
         };
 
+        // Players who picked a different game get that game's handler
+        for instance in self.instances.iter_mut() {
+            instance.game = match instance.game_idx {
+                Some(idx) if self.handler_exclusive.is_none() && idx < self.handlers.len()
+                    && idx != self.selected_handler => Some(self.handlers[idx].clone()),
+                _ => None,
+            };
+        }
+
         let _ = save_cfg(&self.options);
 
         // Apply config overrides from handler settings to active config
@@ -533,7 +544,9 @@ impl PartyApp {
                     msg("Failed mounting game directories", &format!("{err}"));
                     return;
                 }
-                if handler.is_saved_handler()
+                if instances
+                    .iter()
+                    .any(|i| i.game.as_ref().unwrap_or(&handler).is_saved_handler())
                     && !cfg.disable_mount_gamedirs
                     && cfg.profile_unique_dirs
                     && let Err(err) = fuse_overlayfs_mount_gamedirs(&handler, &instances)
