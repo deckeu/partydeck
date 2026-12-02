@@ -2,6 +2,7 @@ mod app;
 mod audio;
 mod autoconfig;
 mod gpu;
+mod plutonium;
 mod handler;
 mod input;
 mod instance;

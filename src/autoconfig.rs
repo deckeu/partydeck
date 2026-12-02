@@ -562,7 +562,7 @@ fn steam_app_name(appid: u32) -> Option<String> {
 /// Returns the name of a connected input device that has a legacy joystick
 /// node (/dev/input/jsN) but no gamepad face buttons, e.g. a keyboard or mouse
 /// dongle with extra HID interfaces.
-fn fake_joystick_device() -> Option<String> {
+pub(crate) fn fake_joystick_device() -> Option<String> {
     const BTN_SOUTH: usize = 0x130;
     const BTN_TRIGGER: usize = 0x120;
     let entries = fs::read_dir("/sys/class/input").ok()?;
@@ -660,6 +660,8 @@ pub fn scan_all_games() -> Vec<Handler> {
     let mut games = scan_handlers();
     let auto = installed_steam_games(&games);
     games.extend(auto);
+    let plutonium = crate::plutonium::plutonium_games(&games);
+    games.extend(plutonium);
     games.sort_by(|a, b| a.display().to_lowercase().cmp(&b.display().to_lowercase()));
     games
 }
