@@ -473,6 +473,31 @@ impl PartyApp {
                     );
                 }
 
+                if !self.audio_sinks.is_empty() {
+                    ui.label("🔊");
+                    let selected_text = match &instance.audio_sink {
+                        None => "Default".to_string(),
+                        Some(name) => self
+                            .audio_sinks
+                            .iter()
+                            .find(|s| &s.name == name)
+                            .map(|s| s.description.clone())
+                            .unwrap_or_else(|| name.clone()),
+                    };
+                    egui::ComboBox::from_id_salt(format!("audio{i}"))
+                        .selected_text(selected_text)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut instance.audio_sink, None, "Default");
+                            for sink in &self.audio_sinks {
+                                ui.selectable_value(
+                                    &mut instance.audio_sink,
+                                    Some(sink.name.clone()),
+                                    &sink.description,
+                                );
+                            }
+                        });
+                }
+
                 if self.instance_add_dev == None {
                     let invitebtn = ui.add(
                         egui::Button::image_and_text(egui::include_image!("../../res/BTN_INVITE.png"), "Invite New Device")

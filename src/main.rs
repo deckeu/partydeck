@@ -1,4 +1,5 @@
 mod app;
+mod audio;
 mod handler;
 mod input;
 mod instance;

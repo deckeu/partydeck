@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::thread::sleep;
 
 use super::config::*;
+use crate::audio::*;
 use crate::handler::*;
 use crate::input::*;
 use crate::instance::*;
@@ -40,6 +41,7 @@ pub struct PartyApp {
     pub infotext: String,
 
     pub monitors: Vec<Monitor>,
+    pub audio_sinks: Vec<AudioSink>,
     pub input_devices: Vec<InputDevice>,
     pub instances: Vec<Instance>,
     pub instance_add_dev: Option<usize>,
@@ -88,6 +90,7 @@ impl PartyApp {
             settings_page: SettingsPage::General,
             infotext: String::new(),
             monitors,
+            audio_sinks: scan_audio_sinks(),
             input_devices,
             instances: Vec::new(),
             instance_add_dev: None,
@@ -350,6 +353,7 @@ impl PartyApp {
                                 profname: String::new(),
                                 profile: None,
                                 monitor: 0,
+                                audio_sink: None,
                                 width: 0,
                                 height: 0,
                             });

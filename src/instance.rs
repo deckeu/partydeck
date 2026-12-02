@@ -9,6 +9,8 @@ pub struct Instance {
     /// Selected saved profile, or None for a guest
     pub profile: Option<String>,
     pub monitor: usize,
+    /// Audio output (PulseAudio sink name), or None for the system default
+    pub audio_sink: Option<String>,
     pub width: u32,
     pub height: u32,
 }

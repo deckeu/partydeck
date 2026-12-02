@@ -47,8 +47,12 @@ pub fn setup_profiles(
             create_profile_gamesave(&instance.profname, h)?;
         }
         println!(
-            "[partydeck] - Profile: {}, Monitor: {}, Resolution: {}x{}",
-            instance.profname, instance.monitor, instance.width, instance.height
+            "[partydeck] - Profile: {}, Monitor: {}, Resolution: {}x{}, Audio: {}",
+            instance.profname,
+            instance.monitor,
+            instance.width,
+            instance.height,
+            instance.audio_sink.as_deref().unwrap_or("default")
         );
     }
 
@@ -169,6 +173,10 @@ pub fn launch_cmds(
         cmd.env("SDL_VIDEODRIVER", "x11");
         cmd.env("SDL_JOYSTICK_HIDAPI", "0");
         cmd.env("ENABLE_GAMESCOPE_WSI", "0");
+        // Route this instance's audio to its chosen output (PulseAudio/PipeWire sink)
+        if let Some(sink) = &instance.audio_sink {
+            cmd.env("PULSE_SINK", sink);
+        }
         if h.sdl2_override != SDL2Override::No {
             let path_sdl = match h.sdl2_override {
                 SDL2Override::Srt => {
