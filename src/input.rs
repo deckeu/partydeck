@@ -84,6 +84,23 @@ impl InputDevice {
     pub fn has_button_held(&self) -> bool {
         self.has_button_held
     }
+    /// True while the "quit my game" combo is held: Back+Start on a controller,
+    /// Ctrl+Shift+Esc on a keyboard. Reads the device's current key state, which
+    /// the kernel keeps up to date even while a game has grabbed the device.
+    pub fn quit_combo_held(&self) -> bool {
+        let Ok(keys) = self.dev.get_key_state() else {
+            return false;
+        };
+        match self.device_type {
+            DeviceType::Gamepad => keys.contains(KeyCode::BTN_SELECT) && keys.contains(KeyCode::BTN_START),
+            DeviceType::Keyboard => {
+                (keys.contains(KeyCode::KEY_LEFTCTRL) || keys.contains(KeyCode::KEY_RIGHTCTRL))
+                    && (keys.contains(KeyCode::KEY_LEFTSHIFT) || keys.contains(KeyCode::KEY_RIGHTSHIFT))
+                    && keys.contains(KeyCode::KEY_ESC)
+            }
+            _ => false,
+        }
+    }
     pub fn info(&self) -> DeviceInfo {
         DeviceInfo {
             path: self.path().to_string(),

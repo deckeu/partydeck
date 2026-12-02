@@ -321,7 +321,8 @@ impl PartyApp {
         });
         ui.label(
             RichText::new(
-                "Controller: D-pad choose · LB/RB jump · A play · B back to setup     Keyboard: ↑ ↓ · Enter play · Esc back     Mouse: double-click to play",
+                "Controller: D-pad choose · LB/RB jump · A play · B back to setup     Keyboard: ↑ ↓ · Enter play · Esc back     Mouse: double-click to play\n\
+                 In game, hold Back+Start (controller) or Ctrl+Shift+Esc (keyboard) for 2 seconds to quit back here.",
             )
             .small()
             .weak(),

@@ -50,6 +50,10 @@ pub struct PartyApp {
     pub player_nav: std::collections::HashMap<usize, Vec<PadButton>>,
     /// Last layout sent to KWin for placing player screens
     pub player_layout: String,
+    /// When each player (by slot) started holding the quit combo in their game
+    pub quit_hold: std::collections::HashMap<usize, std::time::Instant>,
+    /// Whether the host window was focused last frame
+    pub host_focused: bool,
     pub input_devices: Vec<InputDevice>,
     pub instances: Vec<Instance>,
     pub instance_add_dev: Option<usize>,
@@ -108,6 +112,8 @@ impl PartyApp {
             kwin_active: false,
             player_nav: std::collections::HashMap::new(),
             player_layout: String::new(),
+            quit_hold: std::collections::HashMap::new(),
+            host_focused: false,
             input_devices,
             instances: Vec::new(),
             instance_add_dev: None,
@@ -156,7 +162,15 @@ impl eframe::App for PartyApp {
         // Players with their own screen or a running game use their devices
         // even while the host window isn't focused
         self.route_claimed_devices();
-        if !raw_input.focused && !self.any_player_active() {
+        self.check_quit_combos();
+
+        // The host menus only react while the host window is focused. Input from
+        // while it wasn't (buffered by the kernel) is thrown away, also on the
+        // frame focus comes back, so nothing typed elsewhere triggers anything.
+        let just_focused = raw_input.focused && !self.host_focused;
+        self.host_focused = raw_input.focused;
+        if !raw_input.focused || just_focused {
+            self.drain_unclaimed_devices();
             return;
         }
         match self.cur_page {
@@ -532,6 +546,39 @@ impl PartyApp {
     /// True while any player's game is starting or running
     pub fn any_running(&self) -> bool {
         self.instances.iter().any(|i| i.is_running())
+    }
+
+    /// Reads and discards pending input of devices not claimed by a player
+    fn drain_unclaimed_devices(&mut self) {
+        for d in 0..self.input_devices.len() {
+            if self.input_devices[d].enabled() && !self.is_device_claimed(d) {
+                let _ = self.input_devices[d].poll();
+            }
+        }
+    }
+
+    /// Holding the quit combo for 2 seconds on one of a player's devices stops
+    /// that player's game (Back+Start, or Ctrl+Shift+Esc on their keyboard).
+    fn check_quit_combos(&mut self) {
+        for inst in 0..self.instances.len() {
+            let slot = self.instances[inst].slot;
+            let held = self.instances[inst].is_running()
+                && self.instances[inst]
+                    .devices
+                    .iter()
+                    .filter_map(|d| self.input_devices.get(*d))
+                    .any(|d| d.quit_combo_held());
+            if !held {
+                self.quit_hold.remove(&slot);
+                continue;
+            }
+            let since = *self.quit_hold.entry(slot).or_insert_with(std::time::Instant::now);
+            if since.elapsed() >= std::time::Duration::from_secs(2) {
+                println!("[partydeck] Player {slot} held the quit combo; stopping their game");
+                self.stop_instance(inst);
+                self.quit_hold.remove(&slot);
+            }
+        }
     }
 
     /// Opens the player setup page. Starts fresh unless someone is already on
