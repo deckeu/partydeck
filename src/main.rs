@@ -1,5 +1,6 @@
 mod app;
 mod audio;
+mod autoconfig;
 mod handler;
 mod input;
 mod instance;
@@ -42,6 +43,10 @@ struct Cli {
     /// Launch PartyDeck inside of a KWin session
     #[arg(long)]
     kwin: bool,
+
+    /// Inspect a game folder, print an automatically configured handler as JSON, and exit
+    #[arg(long, value_name = "game folder", conflicts_with_all = ["exec", "handler"])]
+    autoconfig: Option<String>,
 }
 
 /// Resolve a handler from CLI input: either a handler.json path, a handler directory, 
@@ -78,6 +83,24 @@ fn resolve_handler(spec: &str) -> Result<Handler, Box<dyn Error>> {
 
 fn main() -> eframe::Result {
     let cli = Cli::parse();
+
+    if let Some(dir) = &cli.autoconfig {
+        let mut h = Handler::default();
+        h.path_gameroot = dir.clone();
+        match autoconfig::auto_configure(&mut h) {
+            Ok(report) => {
+                for note in &report.notes {
+                    eprintln!("[autoconfig] {note}");
+                }
+                println!("{}", serde_json::to_string_pretty(&h).unwrap());
+                std::process::exit(0);
+            }
+            Err(e) => {
+                eprintln!("[autoconfig] {e}");
+                std::process::exit(1);
+            }
+        }
+    }
 
     let monitors = get_monitors_errorless();
 

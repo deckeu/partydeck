@@ -50,6 +50,8 @@ pub struct PartyApp {
     pub handlers: Vec<Handler>,
     pub selected_handler: usize,
     pub handler_edit: Option<Handler>,
+    /// Notes from the last auto-configuration run, shown in the handler editor
+    pub autoconfig_notes: Vec<String>,
     /// Single handler which gets exclusive focus, replacing menus
     pub handler_exclusive: Option<Handler>,
 
@@ -97,6 +99,7 @@ impl PartyApp {
             handlers,
             selected_handler: 0,
             handler_edit: None,
+            autoconfig_notes: Vec::new(),
             handler_exclusive,
             profiles: scan_profiles(),
             loading_msg: None,

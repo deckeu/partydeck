@@ -174,6 +174,9 @@ impl PartyApp {
 
         ui.separator();
 
+        let prev_appid = h.steam_appid;
+        let mut run_autoconfig = false;
+
         let mut selected_index = self
             .installed_steamapps
             .iter()
@@ -210,6 +213,12 @@ impl PartyApp {
             None => None,
         };
 
+        // Picking a Steam game in the Add Game wizard configures it automatically
+        if h.steam_appid != prev_appid && h.steam_appid.is_some() && !h.is_saved_handler() {
+            h.exec.clear();
+            run_autoconfig = true;
+        }
+
         if h.steam_appid == None {
             ui.horizontal(|ui| {
                 ui.label("(non-Steam) Game root folder:");
@@ -219,6 +228,8 @@ impl PartyApp {
                 if ui.button("🗁").clicked() {
                     if let Ok(path) = dir_dialog() {
                         h.path_gameroot = path.to_string_lossy().to_string();
+                        h.exec.clear();
+                        run_autoconfig = true;
                     }
                 }
             });
@@ -237,6 +248,38 @@ impl PartyApp {
                 }
             }
         });
+
+        ui.horizontal(|ui| {
+            let can_autoconfig = h.get_game_rootpath().is_ok();
+            let btn = ui.add_enabled(can_autoconfig, egui::Button::new("✨ Auto-configure"));
+            if btn.clicked() {
+                h.exec.clear();
+                run_autoconfig = true;
+            }
+            btn.on_hover_text(
+                "Inspect the game's files and fill in the executable, Steam emulation, runtime and controller settings.",
+            );
+            if !can_autoconfig {
+                ui.label("Choose a Steam app or game folder first.");
+            }
+        });
+
+        if run_autoconfig {
+            self.autoconfig_notes = match crate::autoconfig::auto_configure(h) {
+                Ok(report) => report.notes,
+                Err(e) => vec![format!("Auto-configure failed: {e}")],
+            };
+        }
+
+        for note in &self.autoconfig_notes {
+            let text = egui::RichText::new(format!("• {note}")).small();
+            let text = if note.starts_with("WARNING") || note.starts_with("Auto-configure failed") {
+                text.color(ui.visuals().warn_fg_color)
+            } else {
+                text
+            };
+            ui.label(text);
+        }
 
         ui.separator();
         
@@ -359,6 +402,7 @@ impl PartyApp {
                         "Please specify the game's root folder.",
                     );
                     self.handler_edit = Some(h.clone());
+                    self.autoconfig_notes.clear();
                     self.cur_page = MenuPage::EditHandler;
                 } else {
                     self.instances.clear();
