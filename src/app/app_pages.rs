@@ -386,51 +386,14 @@ impl PartyApp {
 
         ui.separator();
 
-        let mut open_instances = false;
+        let mut open_editor = false;
         let h = cur_handler!(self);
 
         ui.horizontal(|ui| {
-            let playbtn = ui.add(egui::Button::image_and_text(
-                egui::include_image!("../../res/BTN_START.png"),
-                "Play",
-            ));
-            if playbtn.clicked() {
-                if h.spec_ver != HANDLER_SPEC_CURRENT_VERSION {
-                    let mismatch = match h.spec_ver < HANDLER_SPEC_CURRENT_VERSION {
-                        true => "an older",
-                        false => "a newer",
-                    };
-                    let mismatch2 = match h.spec_ver < HANDLER_SPEC_CURRENT_VERSION {
-                        true => "Up-to-date handlers can be found by clicking the ⮋ button on the top bar of the launcher.",
-                        false => "It is recommended to update PartyDeck to the latest version.",
-                    };
-                    msg(
-                        "Handler version mismatch",
-                        &format!("This handler was meant for use with {} version of PartyDeck; you may experience issues or the game may not work at all. {} If everything still works fine, you can prevent this message appearing in the future by editing the handler, updating the spec version and saving.",
-                            mismatch, mismatch2
-                        )
-                    );
-                }
-                if h.steam_appid.is_none() && h.path_gameroot.is_empty() {
-                    msg(
-                        "Game root path not found",
-                        "Please specify the game's root folder.",
-                    );
-                    self.handler_edit = Some(h.clone());
-                    self.autoconfig_notes.clear();
-                    self.cur_page = MenuPage::EditHandler;
-                } else if h.exec.is_empty() {
-                    msg(
-                        "Executable not found",
-                        "PartyDeck couldn't find this game's executable automatically. Please pick it in the editor.",
-                    );
-                    self.handler_edit = Some(h.clone());
-                    self.cur_page = MenuPage::EditHandler;
-                } else {
-                    open_instances = true;
-                }
+            // Games are only configured here; players launch them from their own screens
+            if ui.button("✏ Configure").on_hover_text("Edit this game's settings").clicked() {
+                open_editor = true;
             }
-
             ui.add(egui::Separator::default().vertical());
             if h.win() {
                 ui.label(" Proton");
@@ -450,6 +413,21 @@ impl PartyApp {
                 ui.label("✨ Auto-configured (not saved)");
             }
         });
+
+        if h.steam_appid.is_none() && h.path_gameroot.is_empty() {
+            ui.colored_label(ui.visuals().warn_fg_color, "⚠ The game's folder isn't set. Press Configure to pick it.");
+        } else if h.exec.is_empty() && h.is_saved_handler() {
+            ui.colored_label(ui.visuals().warn_fg_color, "⚠ No executable set. Press Configure to pick it.");
+        }
+        if h.is_saved_handler() && h.spec_ver != HANDLER_SPEC_CURRENT_VERSION {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!(
+                    "⚠ This handler was made for {} version of PartyDeck and may not work. Updating its spec version in Configure hides this.",
+                    if h.spec_ver < HANDLER_SPEC_CURRENT_VERSION { "an older" } else { "a newer" }
+                ),
+            );
+        }
 
         if !h.is_saved_handler() && self.autoconfig_for == Some(self.selected_handler) {
             for note in &self.autoconfig_notes {
@@ -482,8 +460,10 @@ impl PartyApp {
                 });
             });
 
-        if open_instances {
-            self.enter_instances_page();
+        if open_editor {
+            self.handler_edit = Some(cur_handler!(self).clone());
+            self.autoconfig_notes.clear();
+            self.cur_page = MenuPage::EditHandler;
         }
     }
 

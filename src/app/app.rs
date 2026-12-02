@@ -317,7 +317,7 @@ impl PartyApp {
                 Some(PadButton::YBtn) => self.cur_page = MenuPage::Settings,
                 Some(PadButton::SelectBtn) => key = Some(Key::Tab),
                 Some(PadButton::StartBtn) => {
-                    if self.cur_page == MenuPage::Game {
+                    if self.cur_page != MenuPage::Instances && self.cur_page != MenuPage::EditHandler {
                         open_instances = true;
                     }
                 }

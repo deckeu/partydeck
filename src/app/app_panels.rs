@@ -57,6 +57,14 @@ impl PartyApp {
                 self.cur_page = MenuPage::Profiles;
             }
 
+            let playersbtn = ui.add(
+                egui::Button::image_and_text(egui::include_image!("../../res/BTN_START.png"), "🎮 Players")
+                    .selected(self.cur_page == MenuPage::Instances),
+            );
+            if playersbtn.on_hover_text("Set up players; each then picks a game on their own screen").clicked() {
+                self.enter_instances_page();
+            }
+
             if ui.button("🎮 🔄").clicked() {
                 self.instances.clear();
                 self.input_devices = scan_input_devices(&self.options.pad_filter_type);
