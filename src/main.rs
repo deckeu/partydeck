@@ -191,6 +191,10 @@ fn main() -> eframe::Result {
                 eframe::icon_data::from_png_bytes(&include_bytes!("../res/icon.png")[..])
                     .expect("Failed to load icon"),
             ),
+        // Several windows (host + player screens) are drawn one after another;
+        // with vsync a window hidden behind a game can block the others on
+        // Wayland. Repaints are already capped at 30 fps.
+        vsync: false,
         ..Default::default()
     };
 

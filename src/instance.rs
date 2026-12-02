@@ -39,6 +39,10 @@ pub struct Instance {
     pub gpu: Option<Gpu>,
     /// Set while this instance's game runs
     pub run: Option<Arc<RunState>>,
+    /// The player has finished setup and has their own screen to pick a game
+    pub screen: bool,
+    /// Message shown on the player's screen (warnings, launch problems)
+    pub notice: Option<String>,
     pub width: u32,
     pub height: u32,
 }
@@ -126,6 +130,8 @@ impl Instance {
             gpu_idx: None,
             gpu: None,
             run: None,
+            screen: false,
+            notice: None,
             width: 0,
             height: 0,
         }

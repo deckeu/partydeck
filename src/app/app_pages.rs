@@ -488,7 +488,7 @@ impl PartyApp {
     }
 
     pub fn display_page_instances(&mut self, ui: &mut Ui) {
-        ui.heading("Instances");
+        ui.heading("Players");
         ui.separator();
 
         ui.horizontal(|ui| {
@@ -529,7 +529,8 @@ impl PartyApp {
 
         ui.label(
             egui::RichText::new(
-                "Controller: LB/RB game · X GPU · Back audio · Start launches your own game (others keep playing)",
+                "Set up each player here: devices, profile, monitor, GPU and audio. Controller: X GPU · Back audio · Start ready. \
+                 When a player is ready they get their own screen on their monitor to pick and launch their game; others keep playing.",
             )
             .small()
             .weak(),
@@ -538,22 +539,28 @@ impl PartyApp {
         ui.separator();
 
         let mut devices_to_remove: Vec<(usize, usize)> = Vec::new();
-        let mut games_to_configure: Vec<usize> = Vec::new();
-        let mut to_launch: Vec<usize> = Vec::new();
+        let mut to_open: Vec<usize> = Vec::new();
+        let mut to_setup: Vec<usize> = Vec::new();
         let mut to_stop: Vec<usize> = Vec::new();
         for (i, instance) in &mut self.instances.iter_mut().enumerate() {
             let running = instance.is_running();
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("P{}", instance.slot)).strong());
                 if running {
-                    ui.label(RichText::new("▶ Playing").color(ui.visuals().selection.bg_fill));
+                    let game = instance.game.as_ref().map(|h| h.display_clamp()).unwrap_or_default();
+                    ui.label(RichText::new(format!("▶ Playing {game}")).color(ui.visuals().selection.bg_fill));
                     if ui.button("⏹ Stop").clicked() {
                         to_stop.push(i);
                     }
                     // Settings of a running game can't change
                     ui.disable();
-                } else if instance.run.is_none() && ui.button("▶ Start").clicked() {
-                    to_launch.push(i);
+                } else if instance.screen {
+                    ui.label(RichText::new("📺 Choosing a game").color(ui.visuals().selection.bg_fill));
+                    if ui.button("↩ Back to setup").clicked() {
+                        to_setup.push(i);
+                    }
+                } else if instance.run.is_none() && ui.button("✔ Ready").on_hover_text("Opens this player's own screen to pick and launch a game").clicked() {
+                    to_open.push(i);
                 }
 
                 ui.label("👤");
@@ -575,35 +582,6 @@ impl PartyApp {
                         self.monitors.len(),
                         |i| self.monitors[i].name(),
                     );
-                }
-
-                // Per-player game (full mode only; the single-game mode has no game list)
-                if self.handler_exclusive.is_none() && self.selected_handler < self.handlers.len() {
-                    ui.label("🎮");
-                    let session_game = self.handlers[self.selected_handler].display().to_string();
-                    let selected_text = match instance.game_idx {
-                        Some(idx) if idx < self.handlers.len() && idx != self.selected_handler => {
-                            self.handlers[idx].display_clamp()
-                        }
-                        _ => session_game.clone(),
-                    };
-                    let before = instance.game_idx;
-                    egui::ComboBox::from_id_salt(format!("game{i}"))
-                        .selected_text(selected_text)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut instance.game_idx, None, &session_game);
-                            for (idx, h) in self.handlers.iter().enumerate() {
-                                if idx == self.selected_handler {
-                                    continue;
-                                }
-                                ui.selectable_value(&mut instance.game_idx, Some(idx), h.display());
-                            }
-                        });
-                    if instance.game_idx != before
-                        && let Some(idx) = instance.game_idx
-                    {
-                        games_to_configure.push(idx);
-                    }
                 }
 
                 if !self.audio_sinks.is_empty() {
@@ -687,8 +665,11 @@ impl PartyApp {
         for i in to_stop {
             self.stop_instance(i);
         }
-        for i in to_launch {
-            self.launch_instance(i);
+        for i in to_open {
+            self.open_player_screen(i);
+        }
+        for i in to_setup {
+            self.instances[i].screen = false;
         }
 
         // Removing devices last: it may remove instances and shift indices
@@ -696,22 +677,7 @@ impl PartyApp {
             self.remove_device_instance(i, d);
         }
 
-        // An auto-detected game picked for a player is configured from its files now
-        for idx in games_to_configure {
-            let h = &mut self.handlers[idx];
-            if !h.is_saved_handler() && h.exec.is_empty() {
-                match crate::autoconfig::auto_configure(h) {
-                    Ok(report) => {
-                        for note in report.notes.iter().filter(|n| n.starts_with("WARNING")) {
-                            msg(h.display(), note);
-                        }
-                    }
-                    Err(e) => msg("Auto-configure failed", &format!("{}: {e}", h.display())),
-                }
-            }
-        }
-
-        let pending = self.instances.iter().filter(|i| i.run.is_none()).count();
+        let pending = self.instances.iter().filter(|i| i.run.is_none() && !i.screen).count();
         if pending > 0 {
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                 ui.horizontal(|ui| {
@@ -719,13 +685,17 @@ impl PartyApp {
                         egui::Image::new(egui::include_image!("../../res/BTN_START.png"))
                             .max_height(16.0),
                     );
-                    let label = if pending < self.instances.len() || pending > 1 {
-                        format!("Start {pending} waiting player{}", if pending == 1 { "" } else { "s" })
+                    let label = if pending > 1 {
+                        format!("All {pending} players ready")
                     } else {
-                        "Start".to_string()
+                        "Ready".to_string()
                     };
-                    if ui.button(label).clicked() {
-                        self.launch_pending();
+                    if ui.button(label).on_hover_text("Opens each player's own screen").clicked() {
+                        for i in 0..self.instances.len() {
+                            if self.instances[i].run.is_none() && !self.instances[i].screen {
+                                self.open_player_screen(i);
+                            }
+                        }
                     }
                 });
                 ui.separator();

@@ -220,6 +220,34 @@ pub fn check_for_partydeck_update() -> bool {
 }
 
 // Sends the splitscreen script to the active KWin session through DBus
+/// Loads and starts a KWin script under the given plugin name, replacing a
+/// script already loaded under that name.
+pub fn kwin_dbus_load_named(file: &std::path::Path, name: &str) -> Result<(), Box<dyn Error>> {
+    let conn = zbus::blocking::Connection::session()?;
+    let proxy = zbus::blocking::Proxy::new(
+        &conn,
+        "org.kde.KWin",
+        "/Scripting",
+        "org.kde.kwin.Scripting",
+    )?;
+    let _: bool = proxy.call("unloadScript", &(name))?;
+    let _: i32 = proxy.call("loadScript", &(file.to_string_lossy(), name))?;
+    let _: () = proxy.call("start", &())?;
+    Ok(())
+}
+
+pub fn kwin_dbus_unload_named(name: &str) -> Result<(), Box<dyn Error>> {
+    let conn = zbus::blocking::Connection::session()?;
+    let proxy = zbus::blocking::Proxy::new(
+        &conn,
+        "org.kde.KWin",
+        "/Scripting",
+        "org.kde.kwin.Scripting",
+    )?;
+    let _: bool = proxy.call("unloadScript", &(name))?;
+    Ok(())
+}
+
 pub fn kwin_dbus_start_script(file: PathBuf) -> Result<(), Box<dyn Error>> {
     println!(
         "[partydeck] util::kwin_dbus_start_script - Loading script {}...",

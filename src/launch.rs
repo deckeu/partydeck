@@ -61,6 +61,7 @@ pub fn setup_profiles(
     Ok(())
 }
 
+#[allow(dead_code)]
 pub fn launch_game(
     h: &Handler,
     input_devices: &[DeviceInfo],
