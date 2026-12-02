@@ -273,6 +273,7 @@ pub fn kwin_dbus_start_script(file: PathBuf) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[allow(dead_code)]
 pub fn kwin_dbus_unload_script() -> Result<(), Box<dyn Error>> {
     println!("[partydeck] util::kwin_dbus_unload_script - Unloading splitscreen script...");
     let conn = zbus::blocking::Connection::session()?;

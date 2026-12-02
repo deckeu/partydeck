@@ -47,33 +47,55 @@ pub struct Instance {
     pub height: u32,
 }
 
+/// Where player `i` of `n` players sharing a monitor goes, as fractions of
+/// the monitor: (x, y, width, height). Used for both the game's resolution and
+/// where its window (and the player's own screen) is placed, so a player keeps
+/// their part of the monitor whatever the others are doing.
+pub fn tile(n: usize, i: usize, vertical_two_player: bool) -> (f32, f32, f32, f32) {
+    match (n, i) {
+        (0 | 1, _) => (0.0, 0.0, 1.0, 1.0),
+        (2, i) if vertical_two_player => (0.5 * i as f32, 0.0, 0.5, 1.0),
+        (2, i) => (0.0, 0.5 * i as f32, 1.0, 0.5),
+        (3, 0) => (0.0, 0.0, 1.0, 0.5),
+        (3, i) => (0.5 * (i - 1) as f32, 0.5, 0.5, 0.5),
+        (_, i) => (0.5 * (i % 2) as f32, 0.5 * ((i / 2) % 2) as f32, 0.5, 0.5),
+    }
+}
+
+/// (index, count) of each instance among the instances on its monitor
+pub fn monitor_positions(monitor_of: &[usize]) -> Vec<(usize, usize)> {
+    monitor_of
+        .iter()
+        .enumerate()
+        .map(|(k, m)| {
+            let n = monitor_of.iter().filter(|x| *x == m).count();
+            let i = monitor_of[..k].iter().filter(|x| *x == m).count();
+            (i, n)
+        })
+        .collect()
+}
+
+fn apply_resolution(instance: &mut Instance, i: usize, n: usize, monitor: &Monitor, cfg: &PartyConfig) {
+    let (_, _, fw, fh) = tile(n, i, cfg.vertical_two_player);
+    let mut w = (monitor.width() as f32 * fw) as u32;
+    let mut h = (monitor.height() as f32 * fh) as u32;
+    if h < 600 && cfg.gamescope_fix_lowres {
+        let ratio = w as f32 / h as f32;
+        h = 600;
+        w = (h as f32 * ratio) as u32;
+    }
+    instance.width = w;
+    instance.height = h;
+}
+
 pub fn set_instance_resolutions(
     instances: &mut Vec<Instance>,
     primary_monitor: &Monitor,
     cfg: &PartyConfig,
 ) {
-    let (basewidth, baseheight) = (primary_monitor.width(), primary_monitor.height());
-    let playercount = instances.len();
-
-    for instance in instances {
-        let (mut w, mut h) = match playercount {
-            1 => (basewidth, baseheight),
-            2 => {
-                if cfg.vertical_two_player {
-                    (basewidth / 2, baseheight)
-                } else {
-                    (basewidth, baseheight / 2)
-                }
-            }
-            _ => (basewidth / 2, baseheight / 2),
-        };
-        if h < 600 && cfg.gamescope_fix_lowres {
-            let ratio = w as f32 / h as f32;
-            h = 600;
-            w = (h as f32 * ratio) as u32;
-        }
-        instance.width = w;
-        instance.height = h;
+    let n = instances.len();
+    for (i, instance) in instances.iter_mut().enumerate() {
+        apply_resolution(instance, i, n, primary_monitor, cfg);
     }
 }
 
@@ -82,37 +104,10 @@ pub fn set_instance_resolutions_multimonitor(
     monitors: &Vec<Monitor>,
     cfg: &PartyConfig,
 ) {
-    let mut mon_playercounts: Vec<usize> = vec![0; monitors.len()];
-    for instance in instances.iter() {
-        let mon = instance.monitor;
-        mon_playercounts[mon] += 1;
-    }
-
-    for instance in instances.iter_mut() {
-        let playercount = mon_playercounts[instance.monitor];
-        let (basewidth, baseheight) = (
-            monitors[instance.monitor].width(),
-            monitors[instance.monitor].height(),
-        );
-
-        let (mut w, mut h) = match playercount {
-            1 => (basewidth, baseheight),
-            2 => {
-                if cfg.vertical_two_player {
-                    (basewidth / 2, baseheight)
-                } else {
-                    (basewidth, baseheight / 2)
-                }
-            }
-            _ => (basewidth / 2, baseheight / 2),
-        };
-        if h < 600 && cfg.gamescope_fix_lowres {
-            let ratio = w as f32 / h as f32;
-            h = 600;
-            w = (h as f32 * ratio) as u32;
-        }
-        instance.width = w;
-        instance.height = h;
+    let monitor_of: Vec<usize> = instances.iter().map(|i| i.monitor).collect();
+    let positions = monitor_positions(&monitor_of);
+    for (instance, (i, n)) in instances.iter_mut().zip(positions) {
+        apply_resolution(instance, i, n, &monitors[instance.monitor], cfg);
     }
 }
 

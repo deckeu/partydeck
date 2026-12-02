@@ -44,8 +44,6 @@ pub struct PartyApp {
     pub monitors: Vec<Monitor>,
     pub audio_sinks: Vec<AudioSink>,
     pub gpus: Vec<Gpu>,
-    /// Whether the KWin tiling script is loaded for the running instances
-    pub kwin_active: bool,
     /// Controller presses waiting for each player's own screen, by player slot
     pub player_nav: std::collections::HashMap<usize, Vec<PadButton>>,
     /// Last layout sent to KWin for placing player screens
@@ -109,7 +107,6 @@ impl PartyApp {
             monitors,
             audio_sinks: scan_audio_sinks(),
             gpus: scan_gpus(),
-            kwin_active: false,
             player_nav: std::collections::HashMap::new(),
             player_layout: String::new(),
             quit_hold: std::collections::HashMap::new(),
@@ -684,17 +681,8 @@ impl PartyApp {
             instance.gpu = gpu;
         }
 
-        if cfg.enable_kwin_script && !self.kwin_active {
-            let script = match cfg.vertical_two_player {
-                true => "splitscreen_kwin_vertical.js",
-                false => "splitscreen_kwin.js",
-            };
-            match kwin_dbus_start_script(crate::paths::PATH_RES.join(script)) {
-                Ok(_) => self.kwin_active = true,
-                Err(e) => println!("[partydeck] Failed to start KWin script: {e}"),
-            }
-        }
-
+        // Game windows are placed by the player layout script
+        // (player_screen.rs), which keeps each player's part of the monitor.
         let run = std::sync::Arc::new(RunState::default());
         run.alive.store(true, Ordering::Relaxed);
         self.instances[inst].run = Some(run.clone());
@@ -741,12 +729,6 @@ impl PartyApp {
 
         if self.any_running() {
             return;
-        }
-        if self.kwin_active {
-            if let Err(err) = kwin_dbus_unload_script() {
-                println!("[partydeck] Error unloading KWin script: {}", err);
-            }
-            self.kwin_active = false;
         }
         // Unlaunched players don't have profile folders yet, so this is safe
         if let Err(err) = remove_guest_profiles() {

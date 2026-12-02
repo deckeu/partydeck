@@ -15,29 +15,26 @@ use crate::util::{kwin_dbus_load_named, kwin_dbus_unload_named};
 
 const KWIN_PLAYERS: &str = "partydeck_players";
 
-/// Places each player's window on their monitor; split like the game windows
-/// when several players share a monitor. %LAYOUT% maps window titles to
-/// {out: output name, i: index on that output, n: players on that output}.
+/// Puts each player's own screen (matched by title) and game window (matched
+/// by gamescope's PID) in that player's fixed part of their monitor.
+/// %LAYOUT% maps "title" or "pid:N" to {out, x, y, w, h, game}, with x/y/w/h
+/// as fractions of the output.
 const PLAYER_WINDOWS_SCRIPT: &str = r#"
 const layout = %LAYOUT%;
-const x = [[], [0], [0, 0], [0, 0, 0.5], [0, 0.5, 0, 0.5]];
-const y = [[], [0], [0, 0.5], [0, 0.5, 0.5], [0, 0, 0.5, 0.5]];
-const w = [[], [1], [1, 1], [1, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]];
-const h = [[], [1], [0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]];
 
 function place(win) {
-  var l = layout[win.caption];
+  var l = layout[win.caption] || layout["pid:" + win.pid];
   if (!l) return;
   var outs = workspace.screens;
   for (var k = 0; k < outs.length; k++) {
     if (outs[k].name != l.out) continue;
     var g = outs[k].geometry;
-    var n = Math.min(l.n, 4), i = Math.min(l.i, 3);
+    if (l.game) win.noBorder = true;
     win.frameGeometry = {
-      x: g.x + x[n][i] * g.width,
-      y: g.y + y[n][i] * g.height,
-      width: g.width * w[n][i],
-      height: g.height * h[n][i],
+      x: g.x + l.x * g.width,
+      y: g.y + l.y * g.height,
+      width: g.width * l.w,
+      height: g.height * l.h,
     };
     return;
   }
@@ -336,30 +333,50 @@ impl PartyApp {
         }
     }
 
-    /// Asks KWin to put each player screen on its player's monitor
+    /// Asks KWin to keep each player's screen and game in that player's part
+    /// of their monitor. Every player assigned to a monitor keeps a part of
+    /// it, whether they're setting up, choosing a game or playing.
     fn update_player_window_layout(&mut self) {
         if !self.running_in_plasma {
             return;
         }
-        let mut entries: Vec<(String, String)> = Vec::new();
-        for i in self.instances.iter().filter(|i| i.screen && i.run.is_none()) {
-            let m = if self.options.gamescope_sdl_backend { i.monitor } else { 0 };
-            let out = self.monitors.get(m).map(|m| m.name().to_string()).unwrap_or_default();
-            entries.push((player_window_title(i.slot), out));
-        }
+        let sdl = self.options.gamescope_sdl_backend;
+        let place_games = self.options.enable_kwin_script;
+        let vertical = self.options.vertical_two_player;
+        let monitor_of: Vec<usize> = self
+            .instances
+            .iter()
+            .map(|i| if sdl { i.monitor } else { 0 })
+            .collect();
+        let positions = crate::instance::monitor_positions(&monitor_of);
+
         let mut layout = serde_json::Map::new();
-        for (k, (title, out)) in entries.iter().enumerate() {
-            let n = entries.iter().filter(|e| e.1 == *out).count();
-            let idx = entries[..k].iter().filter(|e| e.1 == *out).count();
-            layout.insert(title.clone(), serde_json::json!({ "out": out, "i": idx, "n": n }));
+        for ((instance, (i, n)), m) in self.instances.iter().zip(positions).zip(monitor_of) {
+            let key = if instance.screen && instance.run.is_none() {
+                player_window_title(instance.slot)
+            } else if place_games && let Some(run) = &instance.run {
+                match run.pid.load(std::sync::atomic::Ordering::Relaxed) {
+                    0 => continue,
+                    pid => format!("pid:{pid}"),
+                }
+            } else {
+                continue;
+            };
+            let out = self.monitors.get(m).map(|m| m.name().to_string()).unwrap_or_default();
+            let (x, y, w, h) = crate::instance::tile(n, i, vertical);
+            layout.insert(
+                key,
+                serde_json::json!({ "out": out, "x": x, "y": y, "w": w, "h": h, "game": instance.run.is_some() }),
+            );
         }
+        let empty = layout.is_empty();
         let key = serde_json::Value::Object(layout).to_string();
         if key == self.player_layout {
             return;
         }
         self.player_layout = key.clone();
 
-        if entries.is_empty() {
+        if empty {
             let _ = kwin_dbus_unload_named(KWIN_PLAYERS);
             return;
         }
