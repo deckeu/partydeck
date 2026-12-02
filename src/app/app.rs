@@ -654,6 +654,19 @@ impl PartyApp {
         let Some(handler) = self.player_game(idx).cloned() else {
             return;
         };
+        // Games wrapped in Steam's DRM can't start outside Steam; say so
+        // instead of letting the game fail with "Application load error"
+        if handler.win()
+            && let Ok(root) = handler.get_game_rootpath()
+            && crate::autoconfig::has_steam_drm(&std::path::Path::new(&root).join(&handler.exec))
+        {
+            self.instances[inst].notice = Some(format!(
+                "{} can't be started by PartyDeck. {}",
+                handler.display(),
+                crate::autoconfig::STEAM_DRM_WARNING.trim_start_matches("WARNING: ")
+            ));
+            return;
+        }
         if handler.exec.is_empty() {
             self.instances[inst].notice = Some(format!(
                 "{} has no executable set. Set it up on the host screen (right-click → Edit).",

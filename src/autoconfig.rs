@@ -190,6 +190,9 @@ pub fn auto_configure(h: &mut Handler) -> Result<AutoConfigReport, String> {
             ),
         );
     }
+    if !h.exec.is_empty() && has_steam_drm(&root.join(&h.exec)) {
+        notes.insert(0, STEAM_DRM_WARNING.to_string());
+    }
     let win = h.win();
 
     // Steam emulation
@@ -479,6 +482,30 @@ fn find_any_file(root: &Path, names: &[&str], max_depth: usize) -> Option<String
 
 /// Breadth-first search for a file or folder whose name contains one of the
 /// given fragments; returns the matching label.
+pub const STEAM_DRM_WARNING: &str = "WARNING: this game's executable is wrapped in Steam's DRM (SteamStub), so it only starts when Steam itself launches it. PartyDeck can't run it: with Steam emulation it fails with \"Application load error\", and inside PartyDeck's sandbox it can't reach the real Steam client.";
+
+/// True if a Windows executable is wrapped in Steam's DRM (SteamStub), which
+/// adds a PE section named ".bind".
+pub fn has_steam_drm(exe: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(exe) else { return false };
+    let mut d = vec![0u8; 4096];
+    let Ok(n) = f.read(&mut d) else { return false };
+    d.truncate(n);
+    let u16_at = |o: usize| d.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
+    let u32_at = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    if d.get(0..2) != Some(b"MZ") {
+        return false;
+    }
+    let Some(pe) = u32_at(0x3c) else { return false };
+    if d.get(pe..pe + 4) != Some(b"PE\0\0") {
+        return false;
+    }
+    let (Some(count), Some(opt)) = (u16_at(pe + 6), u16_at(pe + 20)) else { return false };
+    let table = pe + 24 + opt;
+    (0..count).any(|i| d.get(table + 40 * i..table + 40 * i + 8) == Some(b".bind\0\0\0"))
+}
+
 fn find_marker(root: &Path, markers: &[(&str, &'static str)], max_depth: usize) -> Option<&'static str> {
     let mut visited = 0usize;
     let mut queue: std::collections::VecDeque<(PathBuf, usize)> =
