@@ -13,7 +13,7 @@ build_gamescope = []
 dialog = "0.3.0"
 eframe = { version = "0.32.1", features = ["x11", "wayland", "accesskit", "default_fonts", "glow"], default-features = false}
 egui_extras = { version = "0.32.1", features = ["file", "image"], default-features = false }
-evdev = "=0.13.0"
+evdev = "=0.13.2"
 fastrand = "2.3.0"
 image = { version = "0.25.8", features = ["jpeg", "png"], default-features = false }
 reqwest = { version = "0.12.15", features = ["blocking", "json"] }
