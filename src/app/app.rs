@@ -638,9 +638,16 @@ impl PartyApp {
         };
         let gpu = self.instances[inst].gpu_idx.and_then(|g| self.gpus.get(g).cloned());
         {
+            let is_lite = self.is_lite();
+            let session_idx = self.selected_handler;
             let instance = &mut self.instances[inst];
             instance.game = game;
             instance.gpu = gpu;
+            // Pin the game shown for this player, so picking another session
+            // game later doesn't relabel a running player
+            if !is_lite && instance.game_idx.is_none() {
+                instance.game_idx = Some(session_idx);
+            }
         }
 
         if cfg.enable_kwin_script && !self.kwin_active {
